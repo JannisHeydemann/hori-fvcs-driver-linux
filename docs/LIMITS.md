@@ -1,5 +1,12 @@
 # Achsen- und Button-Limits: ein Gerät oder aufteilen?
 
+> **Update 2026-12-10:** Das FVCS besteht laut Besitzer schon aus **zwei
+> USB-Geräten** (Lenkrad + Pedale: 8 Achsen, 21 Tasten; Panel: 7 Achsen,
+> ~38–40 Tasten, siehe [FACTSHEET.md](FACTSHEET.md)). Die Frage „aufteilen?“ ist
+> damit erledigt. Weiter gültig sind die Grenzen in Abschnitt 2 und die
+> hidraw-Empfehlung. Der Treiber setzt die Korrekturen über die
+> hid-input-Hooks um, nicht mit einem eigenen Parser (siehe PLAN.md, Phase 3).
+
 Frage: Das FVCS ist ein HID-Gerät, und Linux hat Grenzen für Achsen und Buttons.
 Teilen wir auf mehrere Geräte auf, oder umgehen wir die Grenzen?
 

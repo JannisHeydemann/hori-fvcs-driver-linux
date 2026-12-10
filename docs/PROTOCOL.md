@@ -15,7 +15,7 @@ dokumentiert. Daraus folgen Hypothesen, die in Phase 1 zu prüfen sind:
 
 | ID | Hypothese | Prüfung |
 |---|---|---|
-| H1 | Lenkrad und Panel sind zwei getrennte USB-Geräte mit eigener PID (wie Lenkrad/Shifter beim Truck) | `lsusb -t` |
+| H1 | Lenkrad und Panel sind zwei getrennte USB-Geräte mit eigener PID (wie Lenkrad/Shifter beim Truck) | **bestätigt** vom Besitzer (2026-12-10); PIDs noch offen |
 | H2 | Eingabe-Report hat Report-ID `0x01`: Hat (4 Bit), dann Buttons (1 Bit je Button), Padding, dann 16-Bit-Achsen little endian | Deskriptor + `hid-recorder` |
 | H3 | Pedale werden im Original-Deskriptor als **eine** kombinierte Throttle-Achse gemeldet, getrennte Werte stecken in einer Vendor-Usage-Page | Deskriptor lesen, `evtest` bei Gas/Bremse gleichzeitig |
 | H4 | Vendor-Report `0x21` (64 Byte IN/OUT) ist der Konfigurationskanal des HORI Device Manager, Befehle beginnen mit `A2` | Deskriptor (Report-ID 0x21?), Windows-Mitschnitt |

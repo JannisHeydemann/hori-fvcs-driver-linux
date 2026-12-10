@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# HORI Farming Vehicle Control System (HPC-043U)
+#
+# Give the logged-in user access to the raw HID nodes, so Wine/Proton can
+# pass the unchanged devices to games (PROTON_ENABLE_HIDRAW or winebus
+# EnableHidraw). Matches every HORI device until the FVCS product IDs are
+# known; then restrict it with ATTRS{idProduct}.
+SUBSYSTEM=="hidraw", KERNELS=="0003:0F0D:*", TAG+="uaccess"
