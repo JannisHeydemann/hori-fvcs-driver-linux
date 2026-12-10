@@ -110,6 +110,19 @@ Wie die Firmware die Mode-Ebene meldet, ist noch offen. Es gibt zwei Varianten:
 | Was das Spiel sieht | 55 einzelne Tasten | 39 Tasten, „Mode + 3“ ist eine Kombination |
 | Linux-Grenze (56 benannte Codes) | passt knapp (55) | passt locker |
 
+Beobachtung des Besitzers in Farming Simulator: Auch mit Mode an liefern manche
+Panel-Tasten nur sich selbst. Mode wirkt also nur auf eine Teilmenge der Tasten,
+vermutlich genau 16. Das passt zu beiden Varianten:
+- A: Die Firmware vergibt nur für diese 16 Tasten eigene Nummern (40–55).
+  Alle anderen bleiben unverändert. Das wäre die naheliegende Bauweise.
+- B: Die Firmware setzt das Mode-Bit nur bei diesen 16 Tasten mit. Das ist
+  möglich, aber ungewöhnlich. Bei einem Mode-Bit für alle Tasten müssten
+  dagegen alle als Kombination erscheinen; diese Form ist damit
+  unwahrscheinlich.
+
+Entscheidend ist, was FS bei einer Mode-Taste anzeigt: **ein** Eintrag mit
+neuer Nummer (A) oder **zwei** Tasten als Kombination (B).
+
 So unterscheidet man die Varianten:
 1. `report_descriptor.txt` aus `tools/collect-device-info.sh`: Wert von `Usage Maximum` auf der Button-Page.
 2. `evtest` auf dem Panel, Mode an, eine Taste drücken: Ein neuer Code heißt

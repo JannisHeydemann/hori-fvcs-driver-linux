@@ -23,7 +23,7 @@ dokumentiert. Daraus folgen Hypothesen, die in Phase 1 zu prüfen sind:
 | H6 | Kein FFB-Kanal (`0x20`), da das FVCS kein Force Feedback hat | Deskriptor: keine 0x20-Collection bzw. ungenutzt |
 | H7 | Lenkrad-Wertebereich 0–65535 (Hall-Sensor, 16 Bit), Mitte 32768 | `evtest` |
 | H8 | Kein Init-Befehl nötig; Reports kommen sofort nach Enumeration | `hid-recorder` direkt nach Anstecken |
-| H9 | Panel: Die Mode-Taste ist ein Toggle in der Firmware; HORIs „55 Tasten“ = 39 physische + 16 Mode-Belegungen. Offen ist, ob Mode eigene Tastennummern (A, ~55 Bits) oder Mode-Bit + Taste (B, 39 Bits) liefert | `Usage Maximum` im Deskriptor; `evtest` mit Mode an |
+| H9 | Panel: Die Mode-Taste ist ein Toggle in der Firmware; HORIs „55 Tasten“ = 39 physische + 16 Mode-Belegungen. Offen ist, ob Mode eigene Tastennummern (A, ~55 Bits) oder Mode-Bit + Taste (B, 39 Bits) liefert. FS-Beobachtung: Mit Mode an bleiben manche Tasten unverändert, Mode wirkt nur auf eine Teilmenge (passt zu A und zu einem selektiven B) | `Usage Maximum` im Deskriptor; `evtest` mit Mode an; FS-Anzeige: eine Nummer (A) oder Kombination (B) |
 
 ## 2. Geräteidentität
 
