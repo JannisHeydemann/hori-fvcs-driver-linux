@@ -8,7 +8,22 @@ nativen Kernel-Treiber (HID), in nativen Linux-Programmen und in Windows-Spielen
 
 Grundlage: [RESEARCH.md](RESEARCH.md) (Fakten mit Quellen),
 [PROTOCOL.md](PROTOCOL.md) (Protokoll-Hypothesen und Notizbuch fürs Reverse Engineering) und
-[LIMITS.md](LIMITS.md) (Achsen-/Button-Grenzen, Entscheidung „aufteilen + hidraw“).
+[LIMITS.md](LIMITS.md) (Achsen-/Button-Grenzen, Analyse; der Split-Teil ist durch die Hardware erledigt).
+und [FACTSHEET.md](FACTSHEET.md) (beide Geräte, alle Achsen und Tasten).
+
+> **Stand 2026-12-10 – Treiber v0.1 läuft (mit künstlichen Testgeräten):**
+> - Bestätigt vom Besitzer: Das FVCS besteht aus **zwei USB-HID-Geräten**:
+>   Lenkrad + Pedale (8 Achsen, 21 Tasten) und Panel (7 Achsen, ~38–40 Tasten).
+>   Beide liegen unter allen Linux-Grenzen; ein Split im Treiber entfällt.
+> - `driver/hid-hori-fvcs.c` korrigiert nur die evdev-Zuordnung (Hooks
+>   `input_mapping`/`input_mapped`/`input_configured`) und funktioniert mit
+>   jedem Deskriptor. Er braucht keine Byte-Offsets und lässt Deskriptor und
+>   hidraw unverändert. Behoben: doppelte Usages, zweiter Hat, Simulation-Clutch,
+>   Vendor-Müllachsen, Joystick-Totzone (V1–V5 im Fact Sheet).
+> - `tests/run-vm-test.sh`: uhid-Test in einer VM; alle Prüfungen bestehen,
+>   `checkpatch.pl --strict` sauber.
+> - **Fehlt:** die echten PIDs und Deskriptoren (Phase 1). Bis dahin wird per
+>   `tools/fvcs-bind.sh <PID>` gebunden.
 
 ---
 
@@ -27,12 +42,14 @@ Grundlage: [RESEARCH.md](RESEARCH.md) (Fakten mit Quellen),
 4. **Gerät nie gefährden.** Keine Firmware-Updates unter Linux. Schreibende
    Config-Befehle erst, wenn sie per Mitschnitt verstanden sind; Schreibzugriffe
    bündeln (Flash-Verschleiß).
-5. **Upstream-fähig von Anfang an.** Kernel-Coding-Style, `checkpatch.pl`-sauber,
-   GPL-2.0, dokumentierte sysfs-ABI. Ziel: Aufnahme in den Mainline-Kernel.
-6. **Zusammenarbeit statt Fork-Wildwuchs.** Mit dem Projekt
+5. **Für andere nutzbar, aber nicht für den Kernel.** Das Problem ist so
+   speziell, dass sich ein Mainline-Patch nicht lohnt. Das Repo soll aber
+   eigenständig installierbar sein (DKMS, README, udev-Regel), sauberer Code
+   (`checkpatch`, SPDX, GPL-2.0) bleibt der Maßstab.
+6. **Vorhandene Arbeit nutzen.** Mit dem Projekt
    [LinuxGamesTV/hori_control_systems](https://github.com/LinuxGamesTV/hori_control_systems)
-   (Truck Control System, gleiche Firmware-Familie) Kontakt aufnehmen. Gemeinsamer
-   Config-Kanal-Code ist ein Kandidat für ein gemeinsames Modul.
+   (Truck Control System, gleiche Firmware-Familie) als Referenz für den
+   Config-Kanal nutzen; Code darf unter GPL-2.0 übernommen werden.
 
 ---
 
@@ -40,14 +57,14 @@ Grundlage: [RESEARCH.md](RESEARCH.md) (Fakten mit Quellen),
 
 ```
  ┌──────────────────────── HORI FVCS (USB, VID 0x0F0D) ────────────────────────┐
- │  Lenkrad + Pedale  [PID ?]          Bedienpanel [PID ? / gleiches Gerät?]   │
+ │  Gerät 1: Lenkrad + Pedale [PID ?]      Gerät 2: Bedienpanel [PID ?]        │
  └──────────────┬──────────────────────────────────────┬───────────────────────┘
                 │ USB HID (Interrupt IN/OUT)            │
  ┌──────────────▼──────────────────────────────────────▼───────────────────────┐
  │ Kernel: usbhid → hid-core → hid-hori-fvcs.ko                                │
- │   • HID_CONNECT_HIDRAW only, Deskriptor bleibt original (siehe LIMITS.md)   │
- │   • raw_event()      Reports lesen (nie verändern) → 2 eigene input_devs:   │
- │                      „Wheel“ (Lenkrad, Pedale) + „Panel“ (Joystick, Hebel)  │
+ │   • Deskriptor + Reports unverändert → hidraw identisch zu Windows          │
+ │   • input_mapping/input_mapped: jede Achse/jeder Hat bekommt einen freien   │
+ │     evdev-Code, Vendor-Felder raus; input_configured: fuzz/flat = 0         │
  │   • Config-Kanal     Report 0x21 (Hypothese) → sysfs-Attribute              │
  └───────┬──────────────────────────┬───────────────────────────┬──────────────┘
          │ /dev/input/eventX (evdev) │ /dev/hidrawX (unverändert) │ /sys/.../hori_*
@@ -73,8 +90,6 @@ tools/             collect-device-info.sh, Analyse-Skripte, hori-fvcs-ctl
 tests/             hid-recorder-Aufnahmen + uhid-Replay-Tests (pytest/hid-tools)
 captures/          Deskriptoren und Mitschnitte (nur eigene, keine HORI-Binaries)
 docs/              PLAN, RESEARCH, PROTOCOL, BUTTONS (Belegungstabelle), ABI
-packaging/         AUR PKGBUILD, Fedora akmod/COPR spec, Debian dkms
-.github/workflows/ CI: Build gegen mehrere Kernel, checkpatch, Replay-Tests
 ```
 
 ---
@@ -121,9 +136,10 @@ Kommen unter hid-generic alle 76 Buttons und alle Achsen korrekt an?
 └─ NEIN → Warum?
     ├─ Achsen in Vendor-Usage-Page / kombinierte Pedale / falsche Usages,
     │  doppelte Usages, > 8 Achsen oder > 56 Buttons pro Gerät
-    │   → Fall B/C/D (zusammengelegt): eigener raw_event()-Parser, zwei eigene
-    │     input_devs „Wheel“ + „Panel“, Deskriptor unverändert (Standardweg,
-    │     Begründung in LIMITS.md)
+    │   → Fall B: Zuordnung über input_mapping/input_mapped korrigieren
+    │     (umgesetzt in v0.1, Deskriptor unverändert)
+    │   → Fall D, nur falls Daten außerhalb des Deskriptors liegen:
+    │     zusätzlich raw_event() lesend auswerten (nie verändern)
     │   → nur als Fallback: report_fixup()/HID-BPF – verändert auch hidraw!
     └─ Gerät sendet nichts, bis ein Befehl kommt
         → Fall E: Init-Sequenz in probe() (aus Windows-Mitschnitt)
@@ -139,65 +155,57 @@ gewähltem Fall und Begründung; Liste der nötigen Deskriptor-Änderungen.
 **Ziel:** Alle Achsen und Buttons erscheinen korrekt als evdev-Gerät(e), ohne
 Konfiguration, ab Kernel 6.1 LTS.
 
-#### 3.1 Grundgerüst
-- `driver/hid-hori-fvcs.c`, `Kbuild`, `Makefile` (Targets: `all`, `debug`,
-  `clean`, `load`, `unload`, `install`), `dkms.conf`.
-- `hid_driver` mit `id_table` (nur die in Phase 1 gemessenen PIDs),
-  `probe`/`remove`, `hid_parse()`, `hid_hw_start(HID_CONNECT_HIDRAW)` –
-  **ohne** hid-input, eigene `input_dev`s (Muster `hid-playstation`). So greifen
-  die hid-input-Grenzen nicht, und hidraw bleibt identisch zu Windows
-  (Details: [LIMITS.md](LIMITS.md)).
-- Kompatibilitäts-Makros für Kernel-API-Änderungen (z. B. `report_fixup` gibt in
-  neueren Kernen `const __u8 *` zurück; `timer_container_of` ab 6.16;
-  `<linux/unaligned.h>` statt `<asm/unaligned.h>` ab 6.12) – genaue Versionen beim
-  CI-Build gegen alle Zielkerne prüfen.
+#### 3.1 Grundgerüst ✅ (v0.1)
+- `driver/hid-hori-fvcs.c`, `hid-ids.h`, `Kbuild`, `Makefile` (Targets: `all`,
+  `debug`, `clean`, `load`, `unload`, `install`), `dkms.conf`.
+- `hid_hw_start(HID_CONNECT_DEFAULT)`: hid-input erzeugt die evdev-Geräte, hidraw
+  bleibt erhalten. Ein eigenes `input_dev`/`raw_event()` ist nicht nötig, weil
+  die Hardware schon aus zwei Geräten besteht (die frühere Split-Idee entfällt).
+- PIDs: zur Build-Zeit (`make FVCS_WHEEL_PID=0x… FVCS_PANEL_PID=0x…`) oder zur
+  Laufzeit über `new_id` (`tools/fvcs-bind.sh`). Sobald die PIDs gemessen sind,
+  kommen sie fest in `hid-ids.h`.
 
-#### 3.2 Report-Parser (Standard) und Deskriptor-Fix (nur Fallback)
-- Standard: `raw_event()` prüft Report-ID und Länge, liest die Felder anhand
-  einer Offset-Tabelle aus Phase 1 und meldet sie an die zwei `input_dev`s.
-  Es gibt immer 0 zurück und **verändert `data` nie**, denn `raw_event()` läuft vor
-  `hidraw_report_event()`. Änderungen kämen sonst auch bei Proton an.
-- Der Deskriptor wird beim Probe gegen bekannte Größe + CRC32 geprüft. Bei
-  unbekanntem Deskriptor (neue Firmware) bindet der Treiber nicht, Warnung im
-  Log, `hid-generic` übernimmt.
-- Fallback nur, falls Phase 5 zeigt, dass kein Spiel hidraw braucht:
-  `report_fixup()` ersetzt den Deskriptor **nur**, wenn Länge *und* eine
-  Prüfsumme (CRC32) zum bekannten Original passen; sonst Original + Warnung
-  im Log (Schutz bei Firmware-Änderungen).
-- Korrigierter Deskriptor als kommentiertes Byte-Array mit Offsets
-  (Stil wie `hid-hori` / `hid-thrustmaster`).
-- Versionstabelle: Deskriptor je Firmware-Version, falls sich diese unterscheiden.
+#### 3.2 Zuordnung statt Deskriptor-Umbau ✅ (v0.1)
+- `input_mapping()`: Felder auf Vendor-Pages (≥ 0xff00) werden nicht exportiert
+  (Modulparameter `map_vendor=1` schaltet sie ein). Simulation-Achsen, die
+  hid-input ignoriert (z. B. Clutch), bekommen einen freien Code.
+- `input_mapped()`: Ist der von hid-input gewählte Code schon belegt (doppelter
+  Slider, zweiter Hat), wird der nächste freie Code genommen: für Achsen aus
+  `THROTTLE, RUDDER, WHEEL, GAS, BRAKE, 0x0b–0x0f, MISC, 0x29–0x2d`
+  (aufsteigend, keine Tablet- oder Multitouch-Codes), für Hats `ABS_HAT1X…HAT3X`.
+- `input_configured()`: `fuzz = flat = 0` auf allen Achsen.
+- Damit bleibt die Reihenfolge X, Y, Z, Rx, Ry, Rz, Slider, Slider erhalten, die
+  DirectInput unter Windows meldet. Das ist wichtig für Wines SDL-Backend, das
+  Achsen nach Code durchnummeriert.
+- `report_fixup()` nur noch als Fallback (verändert auch hidraw).
 
-#### 3.3 Achsen-Mapping (Vorschlag, wird nach Phase 1 finalisiert)
+#### 3.3 Achsen-Zuordnung
 
-| Element | evdev-Code | Begründung |
+Die Zuordnung ergibt sich aus dem Deskriptor. Beispiel für einen
+Lenkrad-Deskriptor mit `X Y Z Rx Ry Rz Slider Slider` (Annahme, noch nicht gemessen):
+
+| Deskriptor | hid-generic | hid-hori-fvcs |
 |---|---|---|
-| Lenkrad | `ABS_X` | Größte Kompatibilität (SDL, Wine, jstest); kein FFB, also kein Grund für `ABS_WHEEL` |
-| Gaspedal | `ABS_GAS` | semantisch korrekt, SDL kennt es |
-| Bremspedal | `ABS_BRAKE` | dito |
-| 3. Pedal (Kupplung/Inching) | `ABS_RZ` | wie hid-hori (`ABS_CLUTCH`-Alias), kein eigener Code im Kernel |
-| Joystick X / Y / Drehung | Panel-Gerät: `ABS_X` / `ABS_Y` / `ABS_RZ` | eigenes Gerät „Panel“, siehe 3.4 |
-| Fahrhebel (Throttle) | `ABS_THROTTLE` | semantisch korrekt |
-| weitere Hebel/Drehregler | `ABS_RUDDER`, `ABS_MISC`, `ABS_TILT_*`… | erst nach Phase 1 |
-| Hat/D-Pad | `ABS_HAT0X/Y` | Standard |
+| X … Rz | `ABS_X` … `ABS_RZ` | gleich |
+| Slider 1 | `ABS_THROTTLE` | gleich |
+| Slider 2 | **verworfen** | `ABS_RUDDER` |
+| Hat 2 | **verworfen** | `ABS_HAT1X/Y` |
+| Simulation Clutch | **ignoriert** | nächster freier Code |
+| Vendor-Felder | `ABS_MISC` / eigenes Gerät | nicht exportiert |
+| Totzone (`flat`) | 1/16 des Bereichs | 0 |
 
-Regeln: Auflösung des Geräts unverändert durchreichen (Hall-Sensoren, vermutlich
-16 Bit); `fuzz`/`flat` = 0 (Totzone gehört ins Gerät bzw. Spiel);
-`input_abs_set_res()` für das Lenkrad (Einheiten pro Grad, bei 900°).
+Offen nach Phase 1: ob eine semantische Zuordnung (`ABS_GAS`/`ABS_BRAKE` für
+Pedale) als Option für native Linux-Spiele sinnvoll ist. Standard bleibt die
+Windows-nahe Reihenfolge.
 
 #### 3.4 Buttons
-- Lückenlose Nummerierung: Buttons 1–16 → `BTN_TRIGGER..BTN_DEAD`,
-  17–56 → `BTN_TRIGGER_HAPPY1..40`, 57–80 → `0x2e8..0x2ff`.
-- **Aufteilung in zwei `input_dev`s** (Wheel: 21 Buttons, Panel: 55 Buttons):
-  Jedes Gerät bleibt unter 56 Buttons, also nur benannte Codes, und unter
-  8 Achsen (Grenze von Wine-SDL und DirectInput). Begründung und Zahlen stehen in
-  [LIMITS.md](LIMITS.md). Falls das FVCS schon zwei USB-Geräte sind, ergibt sich
-  die Aufteilung von selbst.
-- Drehencoder: ein Rastschritt = kurzer Button-Puls (press + release mit
-  Mindestdauer ~10–20 ms via `delayed_work`), da viele Spiele kurze Events
-  verpassen.
-- Gerätenamen: „HORI Farming Vehicle Control System Wheel“ / „… Panel“
-  (wichtig für SDL-GUID, Wine und Spielprofile).
+- hid-input: Buttons 1–16 → `BTN_TRIGGER…BTN_DEAD`, ab 17 → `BTN_TRIGGER_HAPPY1…`.
+  Lenkrad (21) und Panel (~40, laut HORI 55) liegen unter 56, also nur benannte
+  Codes. Der Test prüft 21 und 40 Buttons.
+- Lenkstock-Schalter und Scrollwalze: Falls sie nur kurze Impulse liefern, die
+  Spiele verpassen, kommt eine Mindest-Pulsdauer per `raw_event()`-Beobachtung
+  dazu. Das wird erst nach Messung entschieden.
+- Gerätenamen kommen vom Gerät selbst (wichtig für SDL-GUID, Wine, Spielprofile).
 
 #### 3.5 Robustheit
 - Nur `report->id == <Eingabe-Report>` parsen, Längen prüfen, nie über
@@ -207,10 +215,12 @@ Regeln: Auflösung des Geräts unverändert durchreichen (Hall-Sensoren, vermutl
 - `hid_dbg`/dynamic debug statt `printk`-Spam.
 
 **Abnahme Phase 3:**
-- `evtest` zeigt alle 76 Buttons und alle Achsen mit korrekten Wertebereichen.
-- `jstest`/SDL-Testtool erkennt Gerät(e) als Joystick/Lenkrad.
-- `checkpatch.pl --strict` ohne Fehler; Build gegen 6.1, 6.6, 6.12 und aktuelles
-  Mainline grün.
+- `evtest` zeigt am echten Gerät alle Tasten (21 + ~40) und alle Achsen (8 + 7)
+  mit korrekten Wertebereichen. **Offen.**
+- uhid-Replay-Test mit synthetischen Deskriptoren (V1–V5) besteht. ✅ (Kernel 6.8)
+- `jstest`/SDL-Testtool erkennt beide Geräte als Joystick/Lenkrad.
+- `checkpatch.pl --strict` ohne Fehler ✅; Build gegen 6.1, 6.6, 6.12 und aktuelles
+  Mainline grün (bisher: 6.8).
 - Unplug/Replug 50× ohne Oops; `kmemleak` sauber.
 
 ---
@@ -278,53 +288,26 @@ native Linux-Programme und als Fallback (evdev/SDL) zuständig.
 - udev-Regel für `hidraw`-Zugriff (`TAG+="uaccess"`) ausliefern.
 - Optional: kleines Hilfsskript `hori-fvcs-proton-env`, das die nötigen
   Variablen setzt.
-- SDL-Upstream: PIDs in SDLs Wheel-Liste (`SDL_joystick.c`, `wheel_joysticks[]`)
-  eintragen lassen, damit `SDL_JOYSTICK_WHEEL_DEVICES` überflüssig wird.
-- Wine-Upstream: FVCS-PIDs in `is_hidraw_enabled()` (`dlls/winebus.sys/main.c`)
-  eintragen lassen, wie bei Thrustmaster, Fanatec und VKB; dann geht hidraw ohne Einstellungen.
-
 **Abnahme Phase 5:** FS25 unter Proton mit deaktiviertem Steam Input: alle
 76 Buttons und alle Achsen im Spiel-Mapping-Menü belegbar; dokumentierter
 Weg in GAMES.md.
 
 ---
 
-### Phase 6 – Tests und CI
+### Phase 6 – Pflege und Weitergabe
 
 | # | Arbeitspaket |
 |---|---|
-| 6.1 | Aufnahmen aus Phase 1 (`hid-recorder`-Format) als Testfixtures in `tests/recordings/` |
-| 6.2 | Replay-Tests über **uhid** mit `hid-tools`/pytest (Vorbild: `tools/testing/selftests/hid/` im Kernel): Deskriptor rein, Reports rein, erwartete evdev-Events prüfen – **ohne echte Hardware** |
-| 6.3 | GitHub Actions: Modul gegen Kernel-Header 6.1 / 6.6 / 6.12 / latest bauen; `checkpatch.pl --strict`; `sparse` (`make C=1`); Replay-Tests in `virtme-ng`-VM |
-| 6.4 | Hardware-Checkliste (manuell) pro Release: Unplug-Stress, Suspend/Resume, zwei Geräte, alle Spiele aus der Testmatrix |
-| 6.5 | `shellcheck` für alle Skripte |
+| 6.1 | Echte Deskriptoren aus Phase 1 als Testfixtures in `tests/` übernehmen (uhid-Test läuft schon) |
+| 6.2 | DKMS (`dkms.conf`, `AUTOINSTALL=yes`) einrichten, damit der Treiber Kernel-Updates überlebt; README mit Installationsanleitung, inkl. Secure Boot (Modul mit MOK signieren, DKMS kann das automatisch) |
+| 6.3 | Nach größeren Kernel-Updates `tests/run-vm-test.sh` mit dem neuen Kernel laufen lassen |
+| 6.4 | Optional, wenn jemand fragt: Release-Tags mit Changelog, AUR-Paket `hid-hori-fvcs-dkms`; weitere Distributionen nur auf Anfrage |
+| 6.5 | Optional: GitHub-Actions-Build gegen ein bis zwei Kernel, falls mehrere Leute das Modul nutzen |
 
----
-
-### Phase 7 – Paketierung und Verteilung
-
-| # | Arbeitspaket |
-|---|---|
-| 7.1 | DKMS (`dkms.conf`, `AUTOINSTALL=yes`), `make install` inkl. udev-Regeln |
-| 7.2 | Arch: AUR `hid-hori-fvcs-dkms` |
-| 7.3 | Fedora: akmod/COPR |
-| 7.4 | Debian/Ubuntu: `-dkms`-Paket (`dh-dkms`) |
-| 7.5 | Secure Boot: Anleitung zum Signieren mit MOK (`mokutil`); DKMS kann das automatisch |
-| 7.6 | SteamOS/Steam Deck: read-only Root → Anleitung (Desktop-Modus, `steamos-readonly disable`) oder Hinweis auf Upstream-Kernel abwarten |
-| 7.7 | Releases mit Changelog und SemVer; Tag = DKMS-Version |
-
----
-
-### Phase 8 – Upstream (Mainline-Kernel)
-
-| # | Arbeitspaket |
-|---|---|
-| 8.1 | Code an Kernel-Stil anpassen, Kompatibilitäts-Makros entfernen |
-| 8.2 | IDs in `drivers/hid/hid-ids.h`, Kconfig-Eintrag `HID_HORI_FVCS` (oder gemeinsamer `HID_HORI` mit dem Truck-Treiber), Makefile |
-| 8.3 | sysfs-ABI-Dokumentation, ggf. `Documentation/hid/`-Seite |
-| 8.4 | Selftests unter `tools/testing/selftests/hid/` (uhid-basiert) |
-| 8.5 | Patch-Serie an `linux-input@vger.kernel.org`, Maintainer Jiri Kosina / Benjamin Tissoires (`scripts/get_maintainer.pl`) |
-| 8.6 | Alternativ/zusätzlich: Deskriptor-Fix als **HID-BPF**-Programm (udev-hid-bpf) – Upstream bevorzugt kleine Deskriptor-Fixes inzwischen so; kein Modul nötig. Für Config-Kanal/sysfs bleibt ein Modul nötig. |
+**Gestrichen:** Einreichen in den offiziellen Linux-Kernel (Mainline). Ebenso
+Einträge in SDL- und Wine-Listen als eigenes Ziel; falls das Gerät irgendwann
+in Wines `is_hidraw_enabled()` fehlt, reicht ein kleiner Wine-Patch oder die
+Registry-Einstellung aus LIMITS.md.
 
 ---
 
@@ -334,11 +317,10 @@ Weg in GAMES.md.
 |---|---|---|
 | **M0** ✅ | Recherche, Plan, Datensammel-Skript | dieses Repo |
 | **M1** | Phase 1 abgeschlossen | `captures/` mit Deskriptor(en), `BUTTONS.md`, Entscheidung Fall A–E |
-| **M2** | Treiber-MVP (Phase 3) | DKMS-Modul, alle Eingaben in `evtest` |
+| **M2** 🟡 | Treiber-MVP (Phase 3) | v0.1 fertig und mit uhid getestet; Abnahme am echten Gerät (`evtest`) offen |
 | **M3** | Spiele (Phase 5) | FS25 unter Proton ohne Steam Input voll belegbar, `GAMES.md` |
 | **M4** | Konfiguration (Phase 4) | sysfs + `hori-fvcs-ctl` |
-| **M5** | Qualität (Phase 6/7) | CI, Replay-Tests, Pakete |
-| **M6** | Upstream (Phase 8) | Patch eingereicht |
+| **M5** | Pflege und Weitergabe (Phase 6) | DKMS, Installationsanleitung, echte Deskriptoren als Testfixtures |
 
 M3 vor M4, weil „im Spiel benutzbar“ den größten Nutzen hat; die Gerätekonfiguration
 kann übergangsweise einmalig unter Windows erfolgen (Einstellungen liegen im Gerät).
@@ -350,7 +332,7 @@ kann übergangsweise einmalig unter Windows erfolgen (Einstellungen liegen im Ge
 | Risiko | Wahrscheinlichkeit | Auswirkung | Gegenmaßnahme |
 |---|---|---|---|
 | Firmware-Update ändert Deskriptor/Protokoll | mittel | Treiber-Fix greift nicht | CRC-geprüfter Fixup, Fallback auf Original, Firmware-Version loggen |
-| Achsen/Buttons über den Grenzen von hid-input, evdev oder Wine-SDL (80 Buttons, doppelte Usages, 8 Achsen) | hoch | Eingaben fehlen still | eigener Parser + Split in Wheel/Panel (Phase 3.4, LIMITS.md); hidraw-Durchreichung für Spiele |
+| Achsen/Buttons über den Grenzen von hid-input, evdev oder Wine-SDL (80 Buttons, doppelte Usages, 8 Achsen) | hoch | Eingaben fehlen still | Zuordnungs-Hooks im Treiber (Phase 3.2), Hardware ist schon in zwei Geräte aufgeteilt; hidraw-Durchreichung für Spiele |
 | Proton-Versionen ändern winebus-Verhalten | hoch | Regressionen in Spielen | Testmatrix pro Proton-Version, hidraw-Weg als stabiler Pfad |
 | Config-Schreibbefehl falsch verstanden → Gerät in falschem Zustand | niedrig | Einstellungen kaputt | Nur mitgeschnittene Befehle, erst read-only, Werkreset-Befehl aus Mitschnitt kennen; Windows-VM als Rettung |
 | Firmware-Update/Bootloader-Befehle versehentlich ausgelöst | sehr niedrig | Gerät unbrauchbar | Bootloader-/DFU-Befehle explizit sperren (Blocklist im Treiber) |

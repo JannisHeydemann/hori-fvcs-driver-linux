@@ -1,5 +1,12 @@
 # Achsen- und Button-Limits: ein Gerät oder aufteilen?
 
+> **Update 2026-12-10:** Das FVCS besteht laut Besitzer schon aus **zwei
+> USB-Geräten** (Lenkrad + Pedale: 8 Achsen, 21 Tasten; Panel: 7 Achsen,
+> ~38–40 Tasten, siehe [FACTSHEET.md](FACTSHEET.md)). Die Frage „aufteilen?“ ist
+> damit erledigt. Weiter gültig sind die Grenzen in Abschnitt 2 und die
+> hidraw-Empfehlung. Der Treiber setzt die Korrekturen über die
+> hid-input-Hooks um, nicht mit einem eigenen Parser (siehe PLAN.md, Phase 3).
+
 Frage: Das FVCS ist ein HID-Gerät, und Linux hat Grenzen für Achsen und Buttons.
 Teilen wir auf mehrere Geräte auf, oder umgehen wir die Grenzen?
 
@@ -121,8 +128,9 @@ schon von selbst.
    - Wine (GIANTS-Version): Registry `HKLM\System\CurrentControlSet\Services\winebus`,
      Mehrfach-String `EnableHidraw` = `0F0D:<PID>`, oder
      `…\winebus\Devices\0F0D:<PID>` → `Hidraw` = 1
-   - Später upstream: FVCS-PIDs in Wines `is_hidraw_enabled()`-Liste eintragen
-     lassen, wie bei Thrustmaster, Fanatec und VKB. Dann geht es ohne jede Einstellung.
+   - Optional: Die FVCS-PIDs stehen nicht in Wines `is_hidraw_enabled()`-Liste
+     (wie bei Thrustmaster, Fanatec, VKB). Ohne den Eintrag braucht es die
+     Einstellung oben.
    - udev-Regel mit `TAG+="uaccess"` für `/dev/hidrawX`.
 3. **Fallback**, falls hidraw in einem Spiel nicht geht: Wine-SDL- oder evdev-Backend
    auf den zwei aufgeteilten Geräten. Jedes liegt unter 8 Achsen.

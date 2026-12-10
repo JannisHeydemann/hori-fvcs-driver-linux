@@ -15,7 +15,7 @@ dokumentiert. Daraus folgen Hypothesen, die in Phase 1 zu prüfen sind:
 
 | ID | Hypothese | Prüfung |
 |---|---|---|
-| H1 | Lenkrad und Panel sind zwei getrennte USB-Geräte mit eigener PID (wie Lenkrad/Shifter beim Truck) | `lsusb -t` |
+| H1 | Lenkrad und Panel sind zwei getrennte USB-Geräte mit eigener PID (wie Lenkrad/Shifter beim Truck) | **bestätigt** vom Besitzer (2026-12-10); PIDs noch offen |
 | H2 | Eingabe-Report hat Report-ID `0x01`: Hat (4 Bit), dann Buttons (1 Bit je Button), Padding, dann 16-Bit-Achsen little endian | Deskriptor + `hid-recorder` |
 | H3 | Pedale werden im Original-Deskriptor als **eine** kombinierte Throttle-Achse gemeldet, getrennte Werte stecken in einer Vendor-Usage-Page | Deskriptor lesen, `evtest` bei Gas/Bremse gleichzeitig |
 | H4 | Vendor-Report `0x21` (64 Byte IN/OUT) ist der Konfigurationskanal des HORI Device Manager, Befehle beginnen mit `A2` | Deskriptor (Report-ID 0x21?), Windows-Mitschnitt |
@@ -23,6 +23,7 @@ dokumentiert. Daraus folgen Hypothesen, die in Phase 1 zu prüfen sind:
 | H6 | Kein FFB-Kanal (`0x20`), da das FVCS kein Force Feedback hat | Deskriptor: keine 0x20-Collection bzw. ungenutzt |
 | H7 | Lenkrad-Wertebereich 0–65535 (Hall-Sensor, 16 Bit), Mitte 32768 | `evtest` |
 | H8 | Kein Init-Befehl nötig; Reports kommen sofort nach Enumeration | `hid-recorder` direkt nach Anstecken |
+| H9 | Panel: Die Mode-Taste ist ein Toggle in der Firmware; HORIs „55 Tasten“ = 39 physische + 16 Mode-Belegungen. Offen ist, ob Mode eigene Tastennummern (A, ~55 Bits) oder Mode-Bit + Taste (B, 39 Bits) liefert. FS-Beobachtung: Mit Mode an bleiben manche Tasten unverändert, Mode wirkt nur auf eine Teilmenge (passt zu A und zu einem selektiven B) | `Usage Maximum` im Deskriptor; `evtest` mit Mode an; FS-Anzeige: eine Nummer (A) oder Kombination (B) |
 
 ## 2. Geräteidentität
 
