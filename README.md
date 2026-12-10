@@ -20,6 +20,7 @@ System (HPC-043U)**: Lenkrad, Pedale und Bedienpanel. Ohne Steam Input.
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Rechercheergebnisse mit Quellen (Hardware, USB-IDs, verwandter Truck-Treiber, Kernel-Grenzen) |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Protokoll-Notizbuch: Hypothesen und Messergebnisse |
 | [docs/LIMITS.md](docs/LIMITS.md) | Achsen-/Button-Grenzen in Kernel, evdev und Wine; Entscheidung: zwei evdev-Geräte + hidraw-Durchreichung |
+| [docs/PROTON-DIAG.md](docs/PROTON-DIAG.md) | Anleitung: Was kommt in Proton/FS an? Drei Wege im Vergleich, Logs |
 | [tools/collect-device-info.sh](tools/collect-device-info.sh) | Skript, das alle Gerätedaten sammelt (nur lesend) |
 | [driver/](driver/) | Kernel-Modul `hid-hori-fvcs` (Kbuild, Makefile, DKMS) |
 | [tools/fvcs-bind.sh](tools/fvcs-bind.sh) | Geräte zur Laufzeit an den Treiber binden (solange die PIDs nicht fest eingebaut sind) |
