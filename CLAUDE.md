@@ -3,6 +3,8 @@
 Native Linux HID kernel driver for the **HORI Farming Vehicle Control System
 (HPC-043U)**. Goal: the whole set works on Linux, in native programs and in
 Farming Simulator under Proton/Wine, **without Steam Input**.
+Built for the owner's own setup; others may use it (DKMS, README), but
+nothing is submitted to the mainline kernel, as the problem is too niche.
 
 ## Facts that shape everything
 
@@ -69,8 +71,8 @@ modules and headers for `KVER` (on Ubuntu 24.04: `linux-image-`,
 ## Conventions
 
 - Docs and user-facing text in German; code, comments and commit messages in English.
-- Kernel coding style; `checkpatch --strict` clean; SPDX `GPL-2.0-or-later` in
-  every file.
+- Kernel coding style, `checkpatch --strict` clean (a quality bar, no
+  mainline submission planned); SPDX `GPL-2.0-or-later` in every file.
 - Mark claims in docs as measured, from a capture, or a hypothesis. Do not
   present guesses about the device as facts.
 - After every driver change, run the VM test and checkpatch.

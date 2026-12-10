@@ -128,8 +128,9 @@ schon von selbst.
    - Wine (GIANTS-Version): Registry `HKLM\System\CurrentControlSet\Services\winebus`,
      Mehrfach-String `EnableHidraw` = `0F0D:<PID>`, oder
      `…\winebus\Devices\0F0D:<PID>` → `Hidraw` = 1
-   - Später upstream: FVCS-PIDs in Wines `is_hidraw_enabled()`-Liste eintragen
-     lassen, wie bei Thrustmaster, Fanatec und VKB. Dann geht es ohne jede Einstellung.
+   - Optional: Die FVCS-PIDs stehen nicht in Wines `is_hidraw_enabled()`-Liste
+     (wie bei Thrustmaster, Fanatec, VKB). Ohne den Eintrag braucht es die
+     Einstellung oben.
    - udev-Regel mit `TAG+="uaccess"` für `/dev/hidrawX`.
 3. **Fallback**, falls hidraw in einem Spiel nicht geht: Wine-SDL- oder evdev-Backend
    auf den zwei aufgeteilten Geräten. Jedes liegt unter 8 Achsen.

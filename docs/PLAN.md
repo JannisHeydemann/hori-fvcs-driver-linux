@@ -42,12 +42,14 @@ und [FACTSHEET.md](FACTSHEET.md) (beide Geräte, alle Achsen und Tasten).
 4. **Gerät nie gefährden.** Keine Firmware-Updates unter Linux. Schreibende
    Config-Befehle erst, wenn sie per Mitschnitt verstanden sind; Schreibzugriffe
    bündeln (Flash-Verschleiß).
-5. **Upstream-fähig von Anfang an.** Kernel-Coding-Style, `checkpatch.pl`-sauber,
-   GPL-2.0, dokumentierte sysfs-ABI. Ziel: Aufnahme in den Mainline-Kernel.
-6. **Zusammenarbeit statt Fork-Wildwuchs.** Mit dem Projekt
+5. **Für andere nutzbar, aber nicht für den Kernel.** Das Problem ist so
+   speziell, dass sich ein Mainline-Patch nicht lohnt. Das Repo soll aber
+   eigenständig installierbar sein (DKMS, README, udev-Regel), sauberer Code
+   (`checkpatch`, SPDX, GPL-2.0) bleibt der Maßstab.
+6. **Vorhandene Arbeit nutzen.** Mit dem Projekt
    [LinuxGamesTV/hori_control_systems](https://github.com/LinuxGamesTV/hori_control_systems)
-   (Truck Control System, gleiche Firmware-Familie) Kontakt aufnehmen. Gemeinsamer
-   Config-Kanal-Code ist ein Kandidat für ein gemeinsames Modul.
+   (Truck Control System, gleiche Firmware-Familie) als Referenz für den
+   Config-Kanal nutzen; Code darf unter GPL-2.0 übernommen werden.
 
 ---
 
@@ -88,8 +90,6 @@ tools/             collect-device-info.sh, Analyse-Skripte, hori-fvcs-ctl
 tests/             hid-recorder-Aufnahmen + uhid-Replay-Tests (pytest/hid-tools)
 captures/          Deskriptoren und Mitschnitte (nur eigene, keine HORI-Binaries)
 docs/              PLAN, RESEARCH, PROTOCOL, BUTTONS (Belegungstabelle), ABI
-packaging/         AUR PKGBUILD, Fedora akmod/COPR spec, Debian dkms
-.github/workflows/ CI: Build gegen mehrere Kernel, checkpatch, Replay-Tests
 ```
 
 ---
@@ -288,53 +288,26 @@ native Linux-Programme und als Fallback (evdev/SDL) zuständig.
 - udev-Regel für `hidraw`-Zugriff (`TAG+="uaccess"`) ausliefern.
 - Optional: kleines Hilfsskript `hori-fvcs-proton-env`, das die nötigen
   Variablen setzt.
-- SDL-Upstream: PIDs in SDLs Wheel-Liste (`SDL_joystick.c`, `wheel_joysticks[]`)
-  eintragen lassen, damit `SDL_JOYSTICK_WHEEL_DEVICES` überflüssig wird.
-- Wine-Upstream: FVCS-PIDs in `is_hidraw_enabled()` (`dlls/winebus.sys/main.c`)
-  eintragen lassen, wie bei Thrustmaster, Fanatec und VKB; dann geht hidraw ohne Einstellungen.
-
 **Abnahme Phase 5:** FS25 unter Proton mit deaktiviertem Steam Input: alle
 76 Buttons und alle Achsen im Spiel-Mapping-Menü belegbar; dokumentierter
 Weg in GAMES.md.
 
 ---
 
-### Phase 6 – Tests und CI
+### Phase 6 – Pflege und Weitergabe
 
 | # | Arbeitspaket |
 |---|---|
-| 6.1 | Aufnahmen aus Phase 1 (`hid-recorder`-Format) als Testfixtures in `tests/recordings/` |
-| 6.2 | Replay-Tests über **uhid** mit `hid-tools`/pytest (Vorbild: `tools/testing/selftests/hid/` im Kernel): Deskriptor rein, Reports rein, erwartete evdev-Events prüfen – **ohne echte Hardware** |
-| 6.3 | GitHub Actions: Modul gegen Kernel-Header 6.1 / 6.6 / 6.12 / latest bauen; `checkpatch.pl --strict`; `sparse` (`make C=1`); Replay-Tests in `virtme-ng`-VM |
-| 6.4 | Hardware-Checkliste (manuell) pro Release: Unplug-Stress, Suspend/Resume, zwei Geräte, alle Spiele aus der Testmatrix |
-| 6.5 | `shellcheck` für alle Skripte |
+| 6.1 | Echte Deskriptoren aus Phase 1 als Testfixtures in `tests/` übernehmen (uhid-Test läuft schon) |
+| 6.2 | DKMS (`dkms.conf`, `AUTOINSTALL=yes`) einrichten, damit der Treiber Kernel-Updates überlebt; README mit Installationsanleitung, inkl. Secure Boot (Modul mit MOK signieren, DKMS kann das automatisch) |
+| 6.3 | Nach größeren Kernel-Updates `tests/run-vm-test.sh` mit dem neuen Kernel laufen lassen |
+| 6.4 | Optional, wenn jemand fragt: Release-Tags mit Changelog, AUR-Paket `hid-hori-fvcs-dkms`; weitere Distributionen nur auf Anfrage |
+| 6.5 | Optional: GitHub-Actions-Build gegen ein bis zwei Kernel, falls mehrere Leute das Modul nutzen |
 
----
-
-### Phase 7 – Paketierung und Verteilung
-
-| # | Arbeitspaket |
-|---|---|
-| 7.1 | DKMS (`dkms.conf`, `AUTOINSTALL=yes`), `make install` inkl. udev-Regeln |
-| 7.2 | Arch: AUR `hid-hori-fvcs-dkms` |
-| 7.3 | Fedora: akmod/COPR |
-| 7.4 | Debian/Ubuntu: `-dkms`-Paket (`dh-dkms`) |
-| 7.5 | Secure Boot: Anleitung zum Signieren mit MOK (`mokutil`); DKMS kann das automatisch |
-| 7.6 | SteamOS/Steam Deck: read-only Root → Anleitung (Desktop-Modus, `steamos-readonly disable`) oder Hinweis auf Upstream-Kernel abwarten |
-| 7.7 | Releases mit Changelog und SemVer; Tag = DKMS-Version |
-
----
-
-### Phase 8 – Upstream (Mainline-Kernel)
-
-| # | Arbeitspaket |
-|---|---|
-| 8.1 | Code an Kernel-Stil anpassen, Kompatibilitäts-Makros entfernen |
-| 8.2 | IDs in `drivers/hid/hid-ids.h`, Kconfig-Eintrag `HID_HORI_FVCS` (oder gemeinsamer `HID_HORI` mit dem Truck-Treiber), Makefile |
-| 8.3 | sysfs-ABI-Dokumentation, ggf. `Documentation/hid/`-Seite |
-| 8.4 | Selftests unter `tools/testing/selftests/hid/` (uhid-basiert) |
-| 8.5 | Patch-Serie an `linux-input@vger.kernel.org`, Maintainer Jiri Kosina / Benjamin Tissoires (`scripts/get_maintainer.pl`) |
-| 8.6 | Alternativ/zusätzlich: Deskriptor-Fix als **HID-BPF**-Programm (udev-hid-bpf) – Upstream bevorzugt kleine Deskriptor-Fixes inzwischen so; kein Modul nötig. Für Config-Kanal/sysfs bleibt ein Modul nötig. |
+**Gestrichen:** Einreichen in den offiziellen Linux-Kernel (Mainline). Ebenso
+Einträge in SDL- und Wine-Listen als eigenes Ziel; falls das Gerät irgendwann
+in Wines `is_hidraw_enabled()` fehlt, reicht ein kleiner Wine-Patch oder die
+Registry-Einstellung aus LIMITS.md.
 
 ---
 
@@ -347,8 +320,7 @@ Weg in GAMES.md.
 | **M2** 🟡 | Treiber-MVP (Phase 3) | v0.1 fertig und mit uhid getestet; Abnahme am echten Gerät (`evtest`) offen |
 | **M3** | Spiele (Phase 5) | FS25 unter Proton ohne Steam Input voll belegbar, `GAMES.md` |
 | **M4** | Konfiguration (Phase 4) | sysfs + `hori-fvcs-ctl` |
-| **M5** | Qualität (Phase 6/7) | CI, Replay-Tests, Pakete |
-| **M6** | Upstream (Phase 8) | Patch eingereicht |
+| **M5** | Pflege und Weitergabe (Phase 6) | DKMS, Installationsanleitung, echte Deskriptoren als Testfixtures |
 
 M3 vor M4, weil „im Spiel benutzbar“ den größten Nutzen hat; die Gerätekonfiguration
 kann übergangsweise einmalig unter Windows erfolgen (Einstellungen liegen im Gerät).

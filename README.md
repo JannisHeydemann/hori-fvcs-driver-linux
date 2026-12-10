@@ -37,7 +37,7 @@ System (HPC-043U)**: Lenkrad, Pedale und Bedienpanel. Ohne Steam Input.
    Windows-App (kein Firmware-Update unter Linux).
 5. **Spiele** (Phase 5): Farming Simulator unter Proton/Wine mit
    deaktiviertem Steam Input – SDL-, evdev- und hidraw-Weg im Vergleich.
-6. **Tests/CI, Pakete, Upstream** (Phasen 6–8).
+6. **Pflege und Weitergabe** (Phase 6): DKMS, Installationsanleitung, Testfixtures. Kein Einreichen in den offiziellen Kernel, dafür ist das Problem zu speziell.
 
 ## Treiber bauen und ausprobieren
 
