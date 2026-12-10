@@ -1,0 +1,13 @@
+# kernel module build output
+*.o
+*.ko
+*.mod
+*.mod.c
+*.cmd
+.*.cmd
+modules.order
+Module.symvers
+.tmp_versions/
+
+# unpacked output of tools/collect-device-info.sh (commit the .tar.gz into captures/)
+/hori-device-info-*/
