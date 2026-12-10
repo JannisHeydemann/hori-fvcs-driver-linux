@@ -12,7 +12,7 @@ können, sind als **offen** markiert.
 | USB | eigenes USB-HID-Gerät | eigenes USB-HID-Gerät (eigenes Kabel) |
 | VID:PID | `0f0d:` **offen** | `0f0d:` **offen** |
 | Achsen | **8** | **7** |
-| Buttons | **21** | **~38** (sicherheitshalber mit 40 rechnen), HORI: 55 |
+| Buttons | **21** | **39** physisch (38 + Mode-Toggle); HORI: 55 = 39 + 16 Mode-Belegungen |
 | Force Feedback | nein (Federrückstellung) | – |
 | Linux-Grenzen (80 Buttons, 8 Achsen in Wine-SDL) | eingehalten, aber genau 8 Achsen | eingehalten |
 
@@ -75,7 +75,7 @@ der Blinker an ist, oder nur einen Impuls.
 | Joystick-Kopf: Kreuz links | 5 | 4 Richtungen + Mitte |
 | Joystick-Kopf: Kreuz rechts | 5 | 4 Richtungen + Mitte |
 | Joystick-Kopf: seitliche Tasten | 2 | am Gerät mit **31** und **32** beschriftet |
-| Joystick-Kopf: rote Taste | 1 | ggf. Wippe mit 2 Richtungen |
+| Joystick-Kopf: rote Taste | 1 | vermutlich die **Mode-Taste** (Toggle, siehe unten) |
 | Joystick-Kopf: orange Tasten | 2 | unter der roten Taste |
 | Fahrhebel-Griff | 4 | orange, 2×2 |
 | Grüne Tastenreihe | 6 | vor dem Joystick |
@@ -90,11 +90,35 @@ Button-Nummern, die das Panel als HID-Gerät meldet. Dann geht die Zählung des
 Panels bis etwa 40 und beginnt bei 1. Sie setzt also nicht die Nummern des
 Lenkrads fort.
 
-**Widerspruch:** HORI und die Händler nennen 55 Panel-Tasten (76 − 21). Mögliche
-Erklärungen: Der Deskriptor reserviert mehr Button-Bits als Tasten existieren
-(das Truck-Lenkrad meldet z. B. 54 Bits), oder Richtungen der Kreuze, Walze und
-Wippen werden anders gezählt. Folge für den Treiber: **Die Button-Anzahl kommt
-aus dem Deskriptor und wird nicht fest einprogrammiert.**
+**55 laut HORI vs. 39 physisch – Erklärung über die Mode-Taste (Besitzer):**
+Die Mode-Taste oben am Joystick ist ein Toggle. Ist Mode an, liefert ein
+Tastendruck nicht „Taste 3“, sondern „Mode + Taste 3“. Mode selbst wird dabei
+nicht dauerhaft als gedrückt gemeldet. HORI zählt also die Belegungen, die der
+Nutzer hat: 39 physische Tasten (38 + Mode) und 16 zusätzliche Belegungen
+(55 − 39 = 16) über die Mode-Ebene.
+
+Die Fotozählung von 38 enthält die rote Taste schon. Wenn die rote Taste die
+Mode-Taste ist, fehlt in der Fotozählung eine Taste, z. B. ein Trigger an der
+Vorderseite des Griffs, der auf den Bildern nicht zu sehen ist. **Offen.**
+
+Wie die Firmware die Mode-Ebene meldet, ist noch offen. Es gibt zwei Varianten:
+
+| | Variante A: eigene Tastennummern | Variante B: Mode-Bit + Taste |
+|---|---|---|
+| Mit Mode an, Taste 3 drücken | ein anderes Bit, z. B. Taste 42 | zwei Bits gleichzeitig: Mode und Taste 3 |
+| Tasten im HID-Deskriptor | ~55 (`Usage Maximum` ≈ 55) | 39 |
+| Was das Spiel sieht | 55 einzelne Tasten | 39 Tasten, „Mode + 3“ ist eine Kombination |
+| Linux-Grenze (56 benannte Codes) | passt knapp (55) | passt locker |
+
+So unterscheidet man die Varianten:
+1. `report_descriptor.txt` aus `tools/collect-device-info.sh`: Wert von `Usage Maximum` auf der Button-Page.
+2. `evtest` auf dem Panel, Mode an, eine Taste drücken: Ein neuer Code heißt
+   Variante A, zwei Codes gleichzeitig heißen Variante B.
+
+**Für den Treiber ändert beides nichts.** Er übernimmt die Tastenzahl aus dem
+Deskriptor. Der uhid-Test prüft deshalb zusätzlich ein Panel mit 55 Tasten
+(`panel_mode`), und alle 55 kommen mit benannten Codes an. Erst ab 57 Tasten
+bekämen die oberen Tasten Codes ohne Namen.
 
 Unklar: Kleines oranges Feld neben der Fahrhebel-Kulisse und kleines blaues Feld
 vor dem Joystick-Sockel. Das sind vermutlich LEDs oder Markierungen.

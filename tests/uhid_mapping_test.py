@@ -15,6 +15,8 @@ problems V1-V5 from the fact sheet:
              with an input report like HORI's config channel (V4)
   wheel_sim  steering/pedals on the Simulation page incl. Clutch (V2)
   panel      7 axes X Y Rz Slider Slider Slider Dial (V1), 2 hats, 40 buttons
+  panel_mode same with 55 buttons, in case the panel's mode layer is
+             reported as button numbers of its own (docs/FACTSHEET.md)
 
 Must run as root inside a throwaway VM (tests/run-vm-test.sh), because it
 creates HID devices and loads a kernel module.
@@ -167,6 +169,14 @@ DEVICES = {
         "layout": ("hats", 2, "buttons", 40, "axes", 7),
         "axes": ["X", "Y", "RZ", "Slider", "Slider", "Slider", "Dial"],
     },
+    # mode layer reported as own button numbers: 39 physical + 16 = 55
+    "panel_mode": {
+        "pid": 0xFC04,
+        "rdesc": joystick(hats(2) + buttons(55) + axes(GD, [GD_X, GD_Y, GD_RZ, GD_SLIDER, GD_SLIDER,
+                                                            GD_SLIDER, GD_DIAL])),
+        "layout": ("hats", 2, "buttons", 55, "axes", 7),
+        "axes": ["X", "Y", "RZ", "Slider", "Slider", "Slider", "Dial"],
+    },
 }
 
 # expected evdev axis for every descriptor axis under hid-hori-fvcs, in order
@@ -174,6 +184,7 @@ EXPECTED_AXES = {
     "wheel_gd": ["X", "Y", "Z", "RX", "RY", "RZ", "THROTTLE", "RUDDER"],
     "wheel_sim": ["WHEEL", "GAS", "BRAKE", "THROTTLE", "X", "Y", "RX", "RY"],
     "panel": ["X", "Y", "RZ", "THROTTLE", "RUDDER", "WHEEL", "GAS"],
+    "panel_mode": ["X", "Y", "RZ", "THROTTLE", "RUDDER", "WHEEL", "GAS"],
 }
 
 
@@ -376,6 +387,8 @@ def main():
         check(len(hat_codes(c)) == 2 * nhats, "%s: %d hat switches" % (n, nhats))
         nbtn = dict(zip(d["layout"][::2], d["layout"][1::2]))["buttons"]
         check(len(c["keys"]) == nbtn, "%s: %d buttons" % (n, nbtn))
+        unnamed = [k for k in c["keys"] if k > 0x2E7]
+        check(not unnamed, "%s: all buttons have named codes (<= BTN_TRIGGER_HAPPY40)" % n)
         check(0x28 not in c["abs"], "%s: no ABS_MISC from vendor fields" % n)
         check(set(c["flat"].values()) == {0}, "%s: flat 0 on every axis" % n)
 
