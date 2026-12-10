@@ -6,8 +6,9 @@
 nativen Kernel-Treiber (HID), in nativen Linux-Programmen und in Windows-Spielen
 (Farming Simulator 22/25) unter Proton/Wine.
 
-Grundlage: [RESEARCH.md](RESEARCH.md) (Fakten mit Quellen) und
-[PROTOCOL.md](PROTOCOL.md) (Protokoll-Hypothesen und Notizbuch fürs Reverse Engineering).
+Grundlage: [RESEARCH.md](RESEARCH.md) (Fakten mit Quellen),
+[PROTOCOL.md](PROTOCOL.md) (Protokoll-Hypothesen und Notizbuch fürs Reverse Engineering) und
+[LIMITS.md](LIMITS.md) (Achsen-/Button-Grenzen, Entscheidung „aufteilen + hidraw“).
 
 ---
 
@@ -44,9 +45,9 @@ Grundlage: [RESEARCH.md](RESEARCH.md) (Fakten mit Quellen) und
                 │ USB HID (Interrupt IN/OUT)            │
  ┌──────────────▼──────────────────────────────────────▼───────────────────────┐
  │ Kernel: usbhid → hid-core → hid-hori-fvcs.ko                                │
- │   • report_fixup()   Deskriptor korrigieren (Achsen, Usages, Button-Limit)  │
- │   • input_mapping()  feste, dokumentierte evdev-Codes                       │
- │   • raw_event()      nur falls nötig: Vendor-Bytes/Encoder auswerten        │
+ │   • HID_CONNECT_HIDRAW only, Deskriptor bleibt original (siehe LIMITS.md)   │
+ │   • raw_event()      Reports lesen (nie verändern) → 2 eigene input_devs:   │
+ │                      „Wheel“ (Lenkrad, Pedale) + „Panel“ (Joystick, Hebel)  │
  │   • Config-Kanal     Report 0x21 (Hypothese) → sysfs-Attribute              │
  └───────┬──────────────────────────┬───────────────────────────┬──────────────┘
          │ /dev/input/eventX (evdev) │ /dev/hidrawX (unverändert) │ /sys/.../hori_*
@@ -118,13 +119,12 @@ Kommen unter hid-generic alle 76 Buttons und alle Achsen korrekt an?
 ├─ JA  → Fall A: Kein eigener Input-Code. Nur udev/hwdb + Doku + ggf.
 │        Config-Treiber (Phase 4) als kleines Modul. Weiter mit Phase 5.
 └─ NEIN → Warum?
-    ├─ Achsen in Vendor-Usage-Page / kombinierte Pedale / falsche Usages
-    │   → Fall B: report_fixup() mit korrigiertem Deskriptor (wie Truck-Treiber)
-    ├─ > 80 Buttons in einer Application oder Lücken in den Usages
-    │   → Fall C: Deskriptor in zwei Applications aufteilen (2 input-Geräte:
-    │     „Wheel“ + „Panel“) oder Buttons per input_mapping() dicht neu nummerieren
-    ├─ Daten nur in Vendor-Bytes / Encoder als Zähler / Init-Befehl nötig
-    │   → Fall D: raw_event()-Parser + eigene input_dev-Initialisierung
+    ├─ Achsen in Vendor-Usage-Page / kombinierte Pedale / falsche Usages,
+    │  doppelte Usages, > 8 Achsen oder > 56 Buttons pro Gerät
+    │   → Fall B/C/D (zusammengelegt): eigener raw_event()-Parser, zwei eigene
+    │     input_devs „Wheel“ + „Panel“, Deskriptor unverändert (Standardweg,
+    │     Begründung in LIMITS.md)
+    │   → nur als Fallback: report_fixup()/HID-BPF – verändert auch hidraw!
     └─ Gerät sendet nichts, bis ein Befehl kommt
         → Fall E: Init-Sequenz in probe() (aus Windows-Mitschnitt)
 ```
@@ -143,15 +143,25 @@ Konfiguration, ab Kernel 6.1 LTS.
 - `driver/hid-hori-fvcs.c`, `Kbuild`, `Makefile` (Targets: `all`, `debug`,
   `clean`, `load`, `unload`, `install`), `dkms.conf`.
 - `hid_driver` mit `id_table` (nur die in Phase 1 gemessenen PIDs),
-  `probe`/`remove`, `hid_parse()`, `hid_hw_start(HID_CONNECT_DEFAULT)`.
-  **`HID_CONNECT_HIDRAW` bleibt an** (für Proton-hidraw und Analyse).
+  `probe`/`remove`, `hid_parse()`, `hid_hw_start(HID_CONNECT_HIDRAW)` –
+  **ohne** hid-input, eigene `input_dev`s (Muster `hid-playstation`). So greifen
+  die hid-input-Grenzen nicht, und hidraw bleibt identisch zu Windows
+  (Details: [LIMITS.md](LIMITS.md)).
 - Kompatibilitäts-Makros für Kernel-API-Änderungen (z. B. `report_fixup` gibt in
   neueren Kernen `const __u8 *` zurück; `timer_container_of` ab 6.16;
   `<linux/unaligned.h>` statt `<asm/unaligned.h>` ab 6.12) – genaue Versionen beim
   CI-Build gegen alle Zielkerne prüfen.
 
-#### 3.2 Deskriptor-Fix (Fall B/C)
-- `report_fixup()` ersetzt den Deskriptor **nur**, wenn Länge *und* eine
+#### 3.2 Report-Parser (Standard) und Deskriptor-Fix (nur Fallback)
+- Standard: `raw_event()` prüft Report-ID und Länge, liest die Felder anhand
+  einer Offset-Tabelle aus Phase 1 und meldet sie an die zwei `input_dev`s.
+  Es gibt immer 0 zurück und **verändert `data` nie**, denn `raw_event()` läuft vor
+  `hidraw_report_event()`. Änderungen kämen sonst auch bei Proton an.
+- Der Deskriptor wird beim Probe gegen bekannte Größe + CRC32 geprüft. Bei
+  unbekanntem Deskriptor (neue Firmware) bindet der Treiber nicht, Warnung im
+  Log, `hid-generic` übernimmt.
+- Fallback nur, falls Phase 5 zeigt, dass kein Spiel hidraw braucht:
+  `report_fixup()` ersetzt den Deskriptor **nur**, wenn Länge *und* eine
   Prüfsumme (CRC32) zum bekannten Original passen; sonst Original + Warnung
   im Log (Schutz bei Firmware-Änderungen).
 - Korrigierter Deskriptor als kommentiertes Byte-Array mit Offsets
@@ -166,7 +176,7 @@ Konfiguration, ab Kernel 6.1 LTS.
 | Gaspedal | `ABS_GAS` | semantisch korrekt, SDL kennt es |
 | Bremspedal | `ABS_BRAKE` | dito |
 | 3. Pedal (Kupplung/Inching) | `ABS_RZ` | wie hid-hori (`ABS_CLUTCH`-Alias), kein eigener Code im Kernel |
-| Joystick X / Y / Drehung | `ABS_RX` / `ABS_RY` / `ABS_Z` *oder* eigenes Panel-Gerät mit `ABS_X/Y/RZ` | hängt von Fall C ab |
+| Joystick X / Y / Drehung | Panel-Gerät: `ABS_X` / `ABS_Y` / `ABS_RZ` | eigenes Gerät „Panel“, siehe 3.4 |
 | Fahrhebel (Throttle) | `ABS_THROTTLE` | semantisch korrekt |
 | weitere Hebel/Drehregler | `ABS_RUDDER`, `ABS_MISC`, `ABS_TILT_*`… | erst nach Phase 1 |
 | Hat/D-Pad | `ABS_HAT0X/Y` | Standard |
@@ -178,10 +188,11 @@ Regeln: Auflösung des Geräts unverändert durchreichen (Hall-Sensoren, vermutl
 #### 3.4 Buttons
 - Lückenlose Nummerierung: Buttons 1–16 → `BTN_TRIGGER..BTN_DEAD`,
   17–56 → `BTN_TRIGGER_HAPPY1..40`, 57–80 → `0x2e8..0x2ff`.
-- Falls Codes > `BTN_TRIGGER_HAPPY40` stören (manche Programme ignorieren
-  namenlose Codes): Aufteilung Wheel/Panel in zwei `input_dev`s, damit jedes
-  Gerät < 56 Buttons hat (21 Wheel / 55 Panel passt exakt!).
-  → Starke Empfehlung, falls Lenkrad und Panel ein gemeinsames USB-Gerät sind.
+- **Aufteilung in zwei `input_dev`s** (Wheel: 21 Buttons, Panel: 55 Buttons):
+  Jedes Gerät bleibt unter 56 Buttons, also nur benannte Codes, und unter
+  8 Achsen (Grenze von Wine-SDL und DirectInput). Begründung und Zahlen stehen in
+  [LIMITS.md](LIMITS.md). Falls das FVCS schon zwei USB-Geräte sind, ergibt sich
+  die Aufteilung von selbst.
 - Drehencoder: ein Rastschritt = kurzer Button-Puls (press + release mit
   Mindestdauer ~10–20 ms via `delayed_work`), da viele Spiele kurze Events
   verpassen.
@@ -242,7 +253,7 @@ erkennt das Gerät vollständig, am besten inkl. FS-Auto-Mapping.
 |---|---|---|---|
 | **SDL** (Proton-Standard) | Standard | einfach | Achsreihenfolge, Button-Limit, Lenkrad-Erkennung nur mit `SDL_JOYSTICK_WHEEL_DEVICES=0x0f0d/0x<PID>` |
 | **evdev** (`lnxev`) | Wine-Registry `HKLM\System\CurrentControlSet\Services\winebus` → `Enable SDL`=0 | nutzt unseren Kernel-Mapping 1:1 | Proton bevorzugt SDL; je nach Version |
-| **hidraw** (Durchreichen des echten HID-Geräts) | Proton: `PROTON_ENABLE_HIDRAW=0x0f0d/0x<PID>` (bzw. `=1`); Wine: `DisableHidraw`=0 | Spiel sieht **exakt** das Windows-Gerät (Name, VID/PID, Deskriptor) → FS-Auto-Mapping greift wahrscheinlich | Deskriptor-Fix des Kernels wirkt hier nicht (hidraw liefert Original) – ist hier aber gewollt; braucht Leserechte auf `/dev/hidrawX` (udev `uaccess`) |
+| **hidraw** (Durchreichen des echten HID-Geräts) | Proton: `PROTON_ENABLE_HIDRAW=0x0f0d/0x<PID>` (bzw. `=1`); Wine: `DisableHidraw`=0 | Spiel sieht **exakt** das Windows-Gerät (Name, VID/PID, Deskriptor) → FS-Auto-Mapping greift wahrscheinlich | hidraw liefert den Deskriptor *nach* einem `report_fixup()` und Daten *nach* `raw_event()`. Deshalb verändert unser Treiber beides nicht (LIMITS.md). Braucht Leserechte auf `/dev/hidrawX` (udev `uaccess`); Wine-Alternative: Registry `winebus\EnableHidraw` = `0F0D:<PID>` |
 
 **Hypothese:** Für Farming Simulator ist **hidraw** der beste Weg, weil das
 Spiel dann denselben Deskriptor sieht wie unter Windows (das Gerät wurde mit
@@ -269,6 +280,8 @@ native Linux-Programme und als Fallback (evdev/SDL) zuständig.
   Variablen setzt.
 - SDL-Upstream: PIDs in SDLs Wheel-Liste (`SDL_joystick.c`, `wheel_joysticks[]`)
   eintragen lassen, damit `SDL_JOYSTICK_WHEEL_DEVICES` überflüssig wird.
+- Wine-Upstream: FVCS-PIDs in `is_hidraw_enabled()` (`dlls/winebus.sys/main.c`)
+  eintragen lassen, wie bei Thrustmaster, Fanatec und VKB; dann geht hidraw ohne Einstellungen.
 
 **Abnahme Phase 5:** FS25 unter Proton mit deaktiviertem Steam Input: alle
 76 Buttons und alle Achsen im Spiel-Mapping-Menü belegbar; dokumentierter
@@ -337,7 +350,7 @@ kann übergangsweise einmalig unter Windows erfolgen (Einstellungen liegen im Ge
 | Risiko | Wahrscheinlichkeit | Auswirkung | Gegenmaßnahme |
 |---|---|---|---|
 | Firmware-Update ändert Deskriptor/Protokoll | mittel | Treiber-Fix greift nicht | CRC-geprüfter Fixup, Fallback auf Original, Firmware-Version loggen |
-| Mehr als 80 Buttons pro Application (Kernel verwirft Rest) | mittel | Buttons fehlen | Split in Wheel/Panel-`input_dev` (Phase 3.4) |
+| Achsen/Buttons über den Grenzen von hid-input, evdev oder Wine-SDL (80 Buttons, doppelte Usages, 8 Achsen) | hoch | Eingaben fehlen still | eigener Parser + Split in Wheel/Panel (Phase 3.4, LIMITS.md); hidraw-Durchreichung für Spiele |
 | Proton-Versionen ändern winebus-Verhalten | hoch | Regressionen in Spielen | Testmatrix pro Proton-Version, hidraw-Weg als stabiler Pfad |
 | Config-Schreibbefehl falsch verstanden → Gerät in falschem Zustand | niedrig | Einstellungen kaputt | Nur mitgeschnittene Befehle, erst read-only, Werkreset-Befehl aus Mitschnitt kennen; Windows-VM als Rettung |
 | Firmware-Update/Bootloader-Befehle versehentlich ausgelöst | sehr niedrig | Gerät unbrauchbar | Bootloader-/DFU-Befehle explizit sperren (Blocklist im Treiber) |

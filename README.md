@@ -13,6 +13,7 @@ System (HPC-043U)**: Lenkrad, Pedale und Bedienpanel. Ohne Steam Input.
 | [docs/PLAN.md](docs/PLAN.md) | Masterplan: Architektur, 8 Phasen, Meilensteine, Risiken |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | Rechercheergebnisse mit Quellen (Hardware, USB-IDs, verwandter Truck-Treiber, Kernel-Grenzen) |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Protokoll-Notizbuch: Hypothesen und Messergebnisse |
+| [docs/LIMITS.md](docs/LIMITS.md) | Achsen-/Button-Grenzen in Kernel, evdev und Wine; Entscheidung: zwei evdev-Geräte + hidraw-Durchreichung |
 | [tools/collect-device-info.sh](tools/collect-device-info.sh) | Skript, das alle Gerätedaten sammelt (nur lesend) |
 
 ## Kurzfassung des Plans
